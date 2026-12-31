@@ -1,0 +1,27 @@
+# Haifa 3D
+
+Look at the city of Haifa in 3D from above, walk its streets, or fly over it like a pigeon. It runs in the browser, on a computer or a phone.
+
+**Open it:** https://shushy245.github.io/haifa-3d/
+
+- **Map:** drag to move, scroll or pinch to zoom. The menu on the left jumps to well-known places.
+- **Walk:** press Walk, then tap a street. W A S D move you, the arrow keys or dragging look around. The Pace button switches between a walk and a boar's run, and holding Shift swaps the two.
+- **Pigeon:** press Pigeon. W and S fly the way you look, A and D sideways, E up, Q down, and Shift is faster. Land sets you down on your feet, Map takes you back.
+- **On a phone:** a pad on the screen moves you, and dragging looks around.
+- **Search:** type a street or a place in Hebrew, English, Arabic or Russian. The search runs inside your browser. It knows streets, not house numbers.
+- **Slow, or short of memory?** Pick Low in the quality menu.
+
+Something wrong? [Report a problem](https://github.com/shushy245/haifa-3d/issues).
+
+## What is here
+
+- `index.html`: the whole viewer in one file. It loads CesiumJS 1.148.1 from jsDelivr.
+- `places.json`: the list of streets and places that the search uses. The page carries its own copy.
+
+## Credits and licences
+
+- **3D mesh:** Haifa Municipality GIS, 2026. It is streamed from a public ArcGIS layer. No part of it is stored here.
+- **Street map and search list:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `places.json`, and the copy of it inside `index.html`, is an extract of OpenStreetMap data (its `taken` field says from when), available under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+- **3D engine:** [CesiumJS](https://cesium.com/platform/cesiumjs/), Apache License 2.0.
+- **Inside the page:** React, React DOM, scheduler and Zod, MIT License. Their notices are at the end of `index.html`.
+- **The viewer's own code:** © 2026 Shalev Shushy. All rights reserved.
