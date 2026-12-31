@@ -8,6 +8,7 @@ Look at the city of Haifa in 3D from above, walk its streets, or fly over it lik
 - **Walk:** press Walk, then tap a street. W A S D move you, the arrow keys or dragging look around. The Pace button switches between a walk and a boar's run, and holding Shift swaps the two.
 - **Pigeon:** press Pigeon. W and S fly the way you look, A and D sideways, E up, Q down, and Shift is faster. Land sets you down on your feet, Map takes you back.
 - **On a phone:** a pad on the screen moves you, and dragging looks around.
+- **Share:** sends a link to exactly what you see. On a phone it opens the share sheet, on a computer it copies the link.
 - **Search:** type a street or a place in Hebrew, English, Arabic or Russian. The search runs inside your browser. It knows streets, not house numbers.
 - **Slow, or short of memory?** Pick Low in the quality menu.
 
