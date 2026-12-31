@@ -11878,6 +11878,21 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		});
 	};
 
+// src/ui/try-again/TryAgain.utils.ts
+	var TryAgainTestIds = { Root: "TryAgainTestIds.Root" };
+	var isVisitorAsked = ({ graphics }) => graphics === "stopped" || graphics === "gave up";
+
+// src/ui/try-again/TryAgain.tsx
+	var TryAgain = () => {
+		const { tryAgain } = useSession();
+		if (!useShown(isVisitorAsked)) return void 0;
+		return /* @__PURE__ */ import_jsx_runtime.jsx(Button, {
+			onClick: tryAgain,
+			"data-testid": TryAgainTestIds.Root,
+			children: `Try again`
+		});
+	};
+
 // src/ui/search-row/SearchRow.utils.ts
 	var SearchRowTestIds = {
 		Root: "SearchRowTestIds.Root",
@@ -12097,7 +12112,8 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 					children: [
 						/* @__PURE__ */ import_jsx_runtime.jsx(Toolbar, {}),
 						/* @__PURE__ */ import_jsx_runtime.jsx(SearchRow, {}),
-						/* @__PURE__ */ import_jsx_runtime.jsx(Message, {})
+						/* @__PURE__ */ import_jsx_runtime.jsx(Message, {}),
+						/* @__PURE__ */ import_jsx_runtime.jsx(TryAgain, {})
 					]
 				}),
 				/* @__PURE__ */ import_jsx_runtime.jsxs(Column, {
@@ -14521,6 +14537,20 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		})
 	];
 
+// src/engine/watch-refusals.ts
+	var watchRefusals = (container) => {
+		const held = { isRefused: false };
+		container.addEventListener("webglcontextcreationerror", () => {
+			held.isRefused = true;
+		}, { capture: true });
+		return {
+			isRefused: () => held.isRefused,
+			forget: () => {
+				held.isRefused = false;
+			}
+		};
+	};
+
 // src/engine/fixes/fix-health.ts
 	var keepHealth = ({ first, onChange }) => {
 		const kept = { health: first };
@@ -14995,6 +15025,22 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			ray,
 			upTo: COLUMN
 		}).length > 0;
+	};
+
+// src/engine/graphics-state.ts
+	var surfaceOf = (canvas) => canvas.getContext("webgl2") ?? canvas.getContext("webgl") ?? void 0;
+	var graphicsOf = (canvas) => {
+		if (!("WebGLRenderingContext" in globalThis)) return "none";
+		const surface = surfaceOf(canvas);
+		return surface === void 0 || surface.isContextLost() ? "lost" : "there";
+	};
+
+// src/engine/release-graphics.ts
+	var releaseGraphics = (canvas) => {
+		const surface = surfaceOf(canvas);
+		if (surface === void 0) return;
+		const loser = surface.getExtension("WEBGL_lose_context") ?? void 0;
+		if (loser !== void 0) loser.loseContext();
 	};
 
 // src/engine/fixes/east-north-up.ts
@@ -16577,8 +16623,12 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			hasFirstTile: false,
 			tiles: () => nothingYet
 		};
-		postRender.addEventListener(() => listeners.forEach(({ onDrawn }) => onDrawn()));
-		canvas.addEventListener("webglcontextlost", () => listeners.forEach(({ onGraphicsLost }) => onGraphicsLost()));
+		const quiet = { isHushed: false };
+		const tell = (one) => {
+			if (!quiet.isHushed) listeners.forEach(one);
+		};
+		postRender.addEventListener(() => tell(({ onDrawn }) => onDrawn()));
+		canvas.addEventListener("webglcontextlost", () => tell(({ onGraphicsLost }) => onGraphicsLost()));
 		return {
 			activity: {
 				tiles: () => known.tiles(),
@@ -16589,6 +16639,9 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 						listeners.delete(listener);
 					};
 				}
+			},
+			hush: () => {
+				quiet.isHushed = true;
 			},
 			watchTiles: ({ tileset, gate }) => {
 				const { loadProgress, tileFailed, tileLoad } = tileset;
@@ -16605,12 +16658,12 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 				tileLoad.addEventListener(({ content }) => {
 					if (known.hasFirstTile || content === void 0 || content.geometryByteLength === 0) return;
 					known.hasFirstTile = true;
-					listeners.forEach(({ onFirstTile }) => onFirstTile());
+					tell(({ onFirstTile }) => onFirstTile());
 				});
 				recoverFromShaderError({
 					viewer,
 					tileset,
-					onStopped: (reason) => listeners.forEach(({ onDrawingStopped }) => onDrawingStopped(reason))
+					onStopped: (reason) => tell(({ onDrawingStopped }) => onDrawingStopped(reason))
 				});
 				known.tiles = () => {
 					const { loading, held, waiting } = gate.counters();
@@ -16698,6 +16751,8 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 				}
 			};
 		};
+		const surface = { isLetGo: false };
+		const refusals = watchRefusals(document.querySelector(`#${container}`) ?? document);
 		return {
 			createViewer: () => {
 				const viewer = createViewer({
@@ -16705,8 +16760,10 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 					container,
 					streetMap
 				});
+				refusals.forget();
 				const watched = watchActivity({ viewer });
-				const { activity } = watched;
+				const { activity, hush } = watched;
+				const { canvas } = viewer;
 				return {
 					viewer,
 					view: makeEngineView({
@@ -16715,12 +16772,21 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 						pinId
 					}),
 					activity,
+					letGo: () => {
+						hush();
+						surface.isLetGo = true;
+						releaseGraphics(canvas);
+					},
 					loadModel: (as) => loadInto({
 						viewer,
 						watched,
 						...as
 					})
 				};
+			},
+			graphics: () => {
+				if (surface.isLetGo) return "let go";
+				return refusals.isRefused() ? "lost" : graphicsOf(canvasIn(container));
 			},
 			health: board.all,
 			rayTrial: () => shelf === void 0 || trial.ways === void 0 ? void 0 : {
@@ -16761,6 +16827,7 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			}
 		};
 	};
+	var canvasIn = (container) => document.querySelector(`#${container} canvas`) ?? document.createElement("canvas");
 	var parentOf = (tile) => {
 		const parent = Reflect.get(tile, "parent");
 		return typeof parent === "object" ? parent ?? void 0 : void 0;
@@ -18483,7 +18550,15 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		text,
 		stays: false
 	});
-	var loadingMessage = ({ quality, lastVisitDied }) => staying(lastVisitDied && quality === "Low" ? "Loading the Haifa mesh in low quality, because the last visit ended abruptly. The Quality menu changes it." : "Loading the Haifa mesh...");
+	var whyLowMap = {
+		usual: void 0,
+		"after a death": "the last visit ended abruptly",
+		"after lost 3D": "3D graphics stopped"
+	};
+	var loadingMessage = ({ quality, begins }) => {
+		const { [begins]: why } = whyLowMap;
+		return staying(why !== void 0 && quality === "Low" ? `Loading the Haifa mesh in low quality, because ${why}. The Quality menu changes it.` : "Loading the Haifa mesh...");
+	};
 	var firstViewSizes = {
 		mouse: {
 			Low: 40,
@@ -18504,6 +18579,16 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 	var noModelMessage = (reason) => staying(`Could not load the mesh: ${reason}`);
 	var stoppedMessage = (reason) => staying(`Rendering stopped: ${reason}`);
 	var graphicsLostMessage = (quality) => staying(quality === "Low" ? "Graphics memory ran out, even in low quality. This device may not be able to hold the mesh." : "Graphics memory ran out. Reload the page: it will start in low quality.");
+	var closing = {
+		touch: "Close the browser completely: swipe it away from the open apps. Then open this page again.",
+		mouse: "Quit the browser and open this page again."
+	};
+	var graphicsTexts = {
+		restarting: () => "3D graphics stopped. Starting again in low quality...",
+		stopped: (pointing) => `3D graphics are not running. Try again. If that does not help: ${closing[pointing]}`,
+		"gave up": (pointing) => `3D graphics do not start. ${closing[pointing]}`
+	};
+	var graphicsMessage = ({ graphics, pointing }) => graphics === "fine" ? noMessage : staying(graphicsTexts[graphics](pointing));
 	var mapHints = {
 		touch: "Drag to move, pinch to zoom, two fingers to tilt.",
 		mouse: "Left-drag to move, right-drag or wheel to zoom, Ctrl-drag to tilt."
@@ -18541,20 +18626,24 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 	var noMessage = passing("");
 
 // src/start-viewer.ts
-	var startViewer = async ({ engine, viewerSession: { say, watch, connect, arrive }, switches, visit: { quality, lastVisitDied }, link, listen, makeSearch }) => {
+	var startViewer = async ({ engine, viewerSession: { say, watch, connect, arrive }, switches, visit: { quality, begins }, link, recovery, whenMade, listen, makeSearch }) => {
 		const orSay = async ({ step, messageOf }) => {
 			try {
 				return await step();
 			} catch (failure) {
-				say(messageOf(reasonOf$1(failure)));
+				const graphics = engine.graphics();
+				if (graphics === "let go") throw failure;
+				if (recovery !== void 0 && graphics === "lost") recovery.lost();
+				else say(messageOf(reasonOf$1(failure)));
 				throw failure;
 			}
 		};
 		const { [quality]: firstQuality } = qualityMap;
-		const { viewer, view, activity, loadModel } = await orSay({
+		const { viewer, view, activity, letGo, loadModel } = await orSay({
 			step: engine.createViewer,
 			messageOf: noStartMessage
 		});
+		whenMade({ letGo });
 		engine.applyQuality({
 			viewer,
 			tileset: void 0,
@@ -18565,12 +18654,12 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		lookFirst({
 			view,
 			link,
-			lastVisitDied,
+			begins,
 			tuning
 		});
 		say(loadingMessage({
 			quality,
-			lastVisitDied
+			begins
 		}));
 		const { tileset, loading, description } = await orSay({
 			step: () => loadModel({
@@ -18620,10 +18709,10 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		} else if (link !== void 0) arrive({
 			kind: "there",
 			link,
-			riding: lastVisitDied ? void 0 : ridingIn({
+			riding: begins === "usual" ? ridingIn({
 				view: link,
 				tuning
-			})
+			}) : void 0
 		});
 		return {
 			journey,
@@ -18638,7 +18727,7 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			tileset
 		};
 	};
-	var lookFirst = ({ view, link, lastVisitDied, tuning }) => {
+	var lookFirst = ({ view, link, begins, tuning }) => {
 		if (link === void 0) {
 			view.fly({
 				to: firstPlace,
@@ -18646,10 +18735,10 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			});
 			return;
 		}
-		const look = lastVisitDied ? calmLookOf(link) : firstLookOf({
+		const look = begins === "usual" ? firstLookOf({
 			view: link,
 			tuning
-		});
+		}) : calmLookOf(link);
 		if (look.kind === "at") view.fly({
 			to: look.aimed,
 			seconds: 0
@@ -18668,7 +18757,7 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		inside: false,
 		clear: 0
 	};
-	var makeDoorParts = ({ started, switches: { smooth, fine }, visit: { lastVisitDied: crashed } }) => {
+	var makeDoorParts = ({ started, switches: { smooth, fine }, visit: { begins } }) => {
 		const { journey, search, tuning, rays, loading, activity, terrain, view: engineView } = started;
 		const { groundBelow, distanceAlong } = terrain;
 		const world = {
@@ -18791,7 +18880,7 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 				fine,
 				lean: loading.isLean,
 				slots: loading.slots,
-				crashed
+				crashed: begins === "after a death"
 			})
 		};
 	};
@@ -18830,6 +18919,191 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		};
 	};
 
+// src/recovery/next-step.utils.ts
+	var PAUSES_MS = [1e3, 3e3];
+	var nextStep = ({ tries, isSeen }) => {
+		const { [tries]: afterMs } = PAUSES_MS;
+		if (afterMs === void 0) return { kind: "ask" };
+		return isSeen ? {
+			kind: "reload",
+			afterMs
+		} : { kind: "wait" };
+	};
+
+// src/visit-memory/visit-memory.ts
+	var noteOfLoss = "lost";
+	var noteOfReturn = (quality) => `back ${quality}`;
+	var beginVisit = async ({ store, tab, presence, name, asked, page }) => {
+		const dead = await deadIn({
+			store,
+			tab,
+			presence
+		});
+		tab.write({
+			key: "name",
+			value: name
+		});
+		dead.forEach((one) => store.unmark(one));
+		const note = takeNote(tab);
+		const begins = beginningAfter({
+			isAnyDead: dead.length > 0,
+			note
+		});
+		const quality = startingQuality({
+			asked,
+			begins,
+			note,
+			stored: levelNamed(store.read("q") ?? "")
+		});
+		const rememberQuality = (level) => store.write({
+			key: "q",
+			value: level
+		});
+		if (begins === "after a death") rememberQuality(quality);
+		markWhileShown({
+			store,
+			presence,
+			name,
+			page
+		});
+		return {
+			quality,
+			begins,
+			rememberQuality
+		};
+	};
+	var takeNote = (tab) => {
+		const note = tab.read("again") ?? "";
+		if (note !== "") tab.write({
+			key: "again",
+			value: ""
+		});
+		return note;
+	};
+	var beginningAfter = ({ isAnyDead, note }) => {
+		if (note === "lost") return "after lost 3D";
+		return isAnyDead ? "after a death" : "usual";
+	};
+	var startingQuality = ({ asked, begins, note, stored }) => {
+		if (begins === "after lost 3D") return "Low";
+		const before = qualityLevels.find((level) => note === noteOfReturn(level));
+		if (begins === "usual" && before !== void 0) return before;
+		if (asked.kind === "asked") return asked.level;
+		return begins === "after a death" ? "Low" : stored ?? "Med";
+	};
+	var deadIn = async ({ store, tab, presence }) => {
+		const before = store.marks();
+		if (before.length === 0) return [];
+		const lastOfTab = tab.read("name");
+		const here = await presence.whoIsHere() ?? /* @__PURE__ */ new Set();
+		const now = store.marks();
+		return before.filter((name) => now.includes(name) && (name === lastOfTab || !here.has(name)));
+	};
+	var markWhileShown = ({ store, presence, name, page: { document, window } }) => {
+		const clear = () => {
+			store.unmark(name);
+			presence.leave(name);
+		};
+		const mark = () => {
+			clear();
+			if (document.visibilityState === "hidden") return;
+			presence.arrive(name);
+			store.mark(name);
+		};
+		mark();
+		document.addEventListener("visibilitychange", mark);
+		window.addEventListener("pageshow", mark);
+		window.addEventListener("pagehide", clear);
+	};
+
+// src/recovery/recovery.ts
+	var CALM_SECONDS = 120;
+	var makeRecovery = ({ tab, page, reload }) => {
+		const listeners = /* @__PURE__ */ new Set();
+		const held = {
+			graphics: "fine",
+			calm: void 0
+		};
+		const tell = (graphics) => {
+			if (held.graphics === graphics) return;
+			held.graphics = graphics;
+			listeners.forEach((listener) => listener(graphics));
+		};
+		const isSeen = () => page.visibilityState !== "hidden";
+		const onceSeen = (act) => {
+			if (isSeen()) return act();
+			const handleChange = () => {
+				if (!isSeen()) return;
+				page.removeEventListener("visibilitychange", handleChange);
+				act();
+			};
+			page.addEventListener("visibilitychange", handleChange);
+		};
+		const goOn = () => {
+			const tries = triesIn(tab.read("tries"));
+			const step = nextStep({
+				tries,
+				isSeen: isSeen()
+			});
+			if (step.kind === "ask") return tell("gave up");
+			if (step.kind === "wait") {
+				tell("restarting");
+				return onceSeen(goOn);
+			}
+			const counted = String(tries + 1);
+			tab.write({
+				key: "tries",
+				value: counted
+			});
+			if (tab.read("tries") !== counted) return tell("stopped");
+			tell("restarting");
+			setTimeout(() => onceSeen(reload), step.afterMs);
+		};
+		return {
+			lost: () => {
+				if (held.graphics !== "fine") return;
+				clearInterval(held.calm);
+				tab.write({
+					key: "again",
+					value: noteOfLoss
+				});
+				goOn();
+			},
+			cityShown: () => {
+				if (triesIn(tab.read("tries")) === 0) return;
+				const calm = { seconds: 0 };
+				clearInterval(held.calm);
+				held.calm = setInterval(() => {
+					if (!isSeen()) return;
+					calm.seconds += 1;
+					if (calm.seconds < CALM_SECONDS) return;
+					clearInterval(held.calm);
+					tab.write({
+						key: "tries",
+						value: "0"
+					});
+				}, 1e3);
+			},
+			tryAgain: () => {
+				if (held.graphics !== "stopped" && held.graphics !== "gave up") return;
+				tell("restarting");
+				reload();
+			},
+			listen: (listener) => {
+				listeners.add(listener);
+			}
+		};
+	};
+	var triesIn = (stored = "") => /^\d$/.test(stored) ? Number(stored) : 0;
+
+// src/recovery/leaving.ts
+	var letGoOnLeaving = ({ window, letGo, onBack }) => {
+		window.addEventListener("pagehide", letGo);
+		window.addEventListener("pageshow", (event) => {
+			if ("persisted" in event && event.persisted === true) onBack();
+		});
+	};
+
 // src/options/options.utils.ts
 	var HAIFA = "https://tiles.arcgis.com/tiles/umvQBavFaD4lkAZ3/arcgis/rest/services/104826_Haifa_3DModel/SceneServer/layers/0";
 	var OPEN_STREET_MAP = "https://tile.openstreetmap.org/";
@@ -18848,7 +19122,9 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		fine: switchSchema,
 		keep: switchSchema,
 		osm: switchSchema,
-		search: switchSchema
+		search: switchSchema,
+		recover: switchSchema,
+		release: switchSchema
 	});
 	var { options: switchNames } = keyof(switchesSchema);
 	var readOptions = ({ query, pageOrigin }) => {
@@ -19156,70 +19432,6 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		};
 	};
 
-// src/visit-memory/visit-memory.ts
-	var beginVisit = async ({ store, tab, presence, name, asked, page }) => {
-		const dead = await deadIn({
-			store,
-			tab,
-			presence
-		});
-		tab.write({
-			key: "name",
-			value: name
-		});
-		dead.forEach((one) => store.unmark(one));
-		const lastVisitDied = dead.length > 0;
-		const quality = startingQuality({
-			asked,
-			lastVisitDied,
-			stored: levelNamed(store.read("q") ?? "")
-		});
-		const rememberQuality = (level) => store.write({
-			key: "q",
-			value: level
-		});
-		if (lastVisitDied) rememberQuality(quality);
-		markWhileShown({
-			store,
-			presence,
-			name,
-			page
-		});
-		return {
-			quality,
-			lastVisitDied,
-			rememberQuality
-		};
-	};
-	var startingQuality = ({ asked, lastVisitDied, stored }) => {
-		if (asked.kind === "asked") return asked.level;
-		return lastVisitDied ? "Low" : stored ?? "Med";
-	};
-	var deadIn = async ({ store, tab, presence }) => {
-		const before = store.marks();
-		if (before.length === 0) return [];
-		const lastOfTab = tab.read("name");
-		const here = await presence.whoIsHere() ?? /* @__PURE__ */ new Set();
-		const now = store.marks();
-		return before.filter((name) => now.includes(name) && (name === lastOfTab || !here.has(name)));
-	};
-	var markWhileShown = ({ store, presence, name, page: { document, window } }) => {
-		const clear = () => {
-			store.unmark(name);
-			presence.leave(name);
-		};
-		const mark = () => {
-			clear();
-			if (document.visibilityState === "hidden") return;
-			presence.arrive(name);
-			store.mark(name);
-		};
-		mark();
-		document.addEventListener("visibilitychange", mark);
-		window.addEventListener("pageshow", mark);
-		window.addEventListener("pagehide", clear);
-	};
-
 // src/session/browser-frames.ts
 	var browserFrames = {
 		now: () => performance.now(),
@@ -19351,6 +19563,9 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		const { data } = read;
 		return data.nodePages ?? {};
 	};
+
+// src/recovery/return-note.utils.ts
+	var returnNote = ({ graphics, quality }) => graphics === "fine" ? noteOfReturn(quality) : noteOfLoss;
 
 // src/session/tapped-spot.ts
 	var CLEARANCE = 3;
@@ -19892,7 +20107,7 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		walk: walkHint,
 		pigeon: pigeonHint
 	};
-	var makeViewerSession = ({ places, firstPlace, qualities, quality: firstQuality, credits, canSearch, pointing, rememberQuality, frames, link }) => {
+	var makeViewerSession = ({ places, firstPlace, qualities, quality: firstQuality, credits, canSearch, pointing, rememberQuality, frames, link, recovery }) => {
 		const { snapshot, subscribe, change } = makeSnapshotStore({
 			mode: "map",
 			pace: "walk",
@@ -19907,11 +20122,25 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 				text: "",
 				isShown: false
 			},
+			graphics: "fine",
 			status: "starting",
 			faults: [],
 			credits
 		});
-		const { say, unsay } = makeMessageBoard({ change });
+		const board = makeMessageBoard({ change });
+		const { unsay } = board;
+		const say = (message) => {
+			const { graphics } = snapshot();
+			if (graphics === "fine") board.say(message);
+		};
+		if (recovery !== void 0) recovery.listen((graphics) => {
+			change({ graphics });
+			if (graphics === "stopped") rememberQuality("Low");
+			board.say(graphicsMessage({
+				graphics,
+				pointing
+			}));
+		});
 		const follower = makeFollower(link.show);
 		const quiet = makeQuietClock();
 		const held = {
@@ -19956,6 +20185,10 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			camera: view.camera(),
 			pin: view.pin()
 		});
+		const isGroundAwaited = () => {
+			const { watch } = arrived;
+			return watch !== void 0 && watch.isWaiting();
+		};
 		const showStatus = ({ tiles }) => withModel(({ journey, model: { view, tuning } }) => {
 			const now = frames.now();
 			if (now - loading.statusAt < STATUS_EVERY) return;
@@ -19982,8 +20215,14 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 				quietFor
 			});
 			if (seen === "none" && quietFor >= 15e3 && !loading.isOver) endLoading(emptyViewMessage);
-			const { watch } = arrived;
-			if (watch === void 0 || !watch.isWaiting()) follower.hear(viewOf({
+			if (!isGroundAwaited()) follower.hear(viewOf({
+				journey,
+				view
+			}));
+		});
+		const keepSpot = () => withModel(({ journey, model: { view } }) => {
+			const { graphics } = snapshot();
+			if (graphics === "fine" && !isGroundAwaited()) link.show(viewOf({
 				journey,
 				view
 			}));
@@ -20095,6 +20334,9 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			}),
 			dismissSuggestions: () => changeSearch(withoutSuggestions(snapshot().search)),
 			removePin: () => withModel(({ search }) => search.removePin()),
+			tryAgain: () => {
+				if (recovery !== void 0) recovery.tryAgain();
+			},
 			share: () => withModel(({ journey, model: { view } }) => {
 				link.send(viewOf({
 					journey,
@@ -20110,16 +20352,22 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		return {
 			say,
 			showFaults: (faults) => change({ faults }),
+			keepSpot,
 			watch: (activity) => {
 				activity.listen({
 					onFirstTile: () => {
 						loading.hasFirstTile = true;
+						if (recovery !== void 0) recovery.cityShown();
 						const { mode } = snapshot();
 						if (mode === "map" && loading.hasHint) say(mapHint(pointing));
 						if (mode === "walk" || mode === "pigeon") say(hintMap[mode](pointing));
 					},
 					onDrawn: () => showStatus(activity),
 					onGraphicsLost: () => {
+						if (recovery !== void 0) {
+							keepSpot();
+							return recovery.lost();
+						}
 						const { quality } = snapshot();
 						say(graphicsLostMessage(quality));
 						rememberQuality("Low");
@@ -20474,6 +20722,11 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			}
 		});
 		const { quality, rememberQuality } = visit;
+		const recovery = switches.recover ? makeRecovery({
+			tab,
+			page: document,
+			reload: () => location.reload()
+		}) : void 0;
 		const isTouch = matchMedia("(pointer:coarse)").matches;
 		const streetMap = streetMapOf({
 			switches,
@@ -20497,9 +20750,10 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			link: makeBrowserLink(linkBrowser({
 				isTouch,
 				isWholeTab
-			}))
+			})),
+			recovery
 		});
-		const { session, showFaults } = viewerSession;
+		const { session, showFaults, keepSpot } = viewerSession;
 		const { body } = document;
 		const host = document.createElement("div");
 		body.prepend(host);
@@ -20533,6 +20787,26 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			switches,
 			visit,
 			link,
+			recovery,
+			whenMade: ({ letGo }) => {
+				if (!switches.release) return;
+				letGoOnLeaving({
+					window,
+					letGo,
+					onBack: () => {
+						const { graphics, quality: before } = session.snapshot();
+						tab.write({
+							key: "again",
+							value: returnNote({
+								graphics,
+								quality: before
+							})
+						});
+						keepSpot();
+						location.reload();
+					}
+				});
+			},
 			listen: ({ viewer: { canvas }, ...to }) => listenToInput({
 				page: window,
 				view: canvas,
