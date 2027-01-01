@@ -15235,10 +15235,11 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 	var isObject = (value) => typeof value === "object" && Boolean(value);
 	var nothing$1 = () => void 0;
 
+// src/engine/fixes/more-tries.ts
+	var BEFORE_ANOTHER_TRY_MS = 4e3;
+
 // src/engine/fixes/request-gate.ts
 	var SLOTS = 6;
-	var MORE_TRIES = 2;
-	var BEFORE_ANOTHER_TRY_MS = 4e3;
 	var LONGEST_WAIT_FOR_CHILDREN_MS = 1e4;
 	var listedSchema = object({ children: array(unknown()).check(_minLength(1)) });
 	var addressSchema = object({ url: string() });
@@ -15355,7 +15356,7 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			}
 			const { _isLoading: isLoading, _contentResource: resource } = seen.owner;
 			const address = addressOf(resource);
-			if (failed > MORE_TRIES || isLoading !== true || !isWorking("retry")) {
+			if (failed > 2 || isLoading !== true || !isWorking("retry")) {
 				address.forEach((url) => moreTries.delete(url));
 				return;
 			}
@@ -15496,6 +15497,45 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		};
 	};
 	var nothing = () => void 0;
+
+// src/engine/internals/picture-requests.ts
+	var reachPictureRequests = (library) => {
+		const found = reach$1({
+			owner: library,
+			named: "CesiumJS",
+			members: { Resource: "function" }
+		});
+		if (found.kind === "unavailable") return found;
+		const { Resource } = found.owner;
+		return reach$1({
+			owner: Resource.prototype,
+			named: "Resource",
+			members: { fetchImage: "function" }
+		});
+	};
+
+// src/engine/fixes/picture-retry.ts
+	var pictureOfATile = /\/nodes\/\d+\/textures\//;
+	var askAgainForPictures = ({ library, isOn, wait }) => {
+		if (!isOn) return { health: () => ({ kind: "off" }) };
+		const requests = reachPictureRequests(library);
+		if (requests.kind === "unavailable") return { health: () => requests };
+		const { owner } = requests;
+		const { fetchImage: fetchAsBefore } = owner;
+		const afterAWhile = async () => {
+			await wait(BEFORE_ANOTHER_TRY_MS);
+			return true;
+		};
+		owner.fetchImage = function(...options) {
+			if (isOursToAskAgain(this)) Object.assign(this, {
+				retryCallback: afterAWhile,
+				retryAttempts: 2
+			});
+			return fetchAsBefore.call(this, ...options);
+		};
+		return { health: () => ({ kind: "on" }) };
+	};
+	var isOursToAskAgain = ({ url, retryCallback }) => retryCallback === void 0 && typeof url === "string" && pictureOfATile.test(url);
 
 // src/engine/fixes/carve.utils.ts
 	var HEAD_BYTES = 8;
@@ -16035,6 +16075,11 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		keep(gateNames.queue, { health: queue });
 		keep(gateNames.descent, { health: descent });
 		keep(gateNames.retry, { health: secondTry });
+		keep("pictures", askAgainForPictures({
+			library,
+			isOn: retry,
+			wait: pause$1
+		}));
 		return {
 			gate,
 			cleanUpAfter: ({ tileLoad, tileUnload }) => {
@@ -16921,11 +16966,26 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 	var makeSearch = ({ finder, heightNear, terrain, view, leaveToMap, say, unsay, onPin, shutRow, pause }) => {
 		const latest = { search: 0 };
 		const up = { pin: void 0 };
+		const underWay = { message: void 0 };
+		const sayMeanwhile = (text) => {
+			underWay.message = text;
+			say({
+				text,
+				stays: true
+			});
+		};
+		const sayAtTheEnd = (message) => {
+			underWay.message = void 0;
+			say(message);
+		};
 		const callOff = () => {
+			const { message } = underWay;
 			latest.search += 1;
+			underWay.message = void 0;
+			if (message !== void 0) unsay(message);
 		};
 		const begin = () => {
-			callOff();
+			latest.search += 1;
 			const { search: mine } = latest;
 			return () => latest.search === mine;
 		};
@@ -16934,17 +16994,14 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			const { lon, lat } = hit.place;
 			const title = titleOf(hit);
 			const found = `${title}. ${numberNote(hit)}Tap Walk, then the pin.`;
-			say({
-				text: `Looking for ${title}...`,
-				stays: true
-			});
+			sayMeanwhile(`Looking for ${title}...`);
 			const height = await heightNear({
 				lon,
 				lat
 			});
 			if (!isWanted()) return;
 			if (height === void 0) {
-				say({
+				sayAtTheEnd({
 					text: "The model's index could not be read. Try again in a moment.",
 					stays: false
 				});
@@ -16960,10 +17017,7 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 				},
 				seconds: FLIGHT_SECONDS
 			});
-			say({
-				text: title,
-				stays: true
-			});
+			sayMeanwhile(title);
 			const fromHeight = Math.max(LEAST_START, height + ABOVE_SPOT);
 			const newGround = async ({ known, looksLeft }) => {
 				if (looksLeft === 0) return void 0;
@@ -17019,7 +17073,7 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			});
 			if (!isWanted()) return;
 			if (first === void 0) {
-				say({
+				sayAtTheEnd({
 					text: `${title} has no mesh. It may lie in a part left out of the model.`,
 					stays: false
 				});
@@ -17027,7 +17081,7 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 			}
 			await pinOn(first.ground);
 			if (!isWanted()) return;
-			say({
+			sayAtTheEnd({
 				text: found,
 				stays: true
 			});
@@ -18581,7 +18635,7 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 	var graphicsLostMessage = (quality) => staying(quality === "Low" ? "Graphics memory ran out, even in low quality. This device may not be able to hold the mesh." : "Graphics memory ran out. Reload the page: it will start in low quality.");
 	var closing = {
 		touch: "Close the browser completely: swipe it away from the open apps. Then open this page again.",
-		mouse: "Quit the browser and open this page again."
+		mouse: "Quit the browser and open this page again. If it still does not start, 3D may be switched off in the browser's settings."
 	};
 	var graphicsTexts = {
 		restarting: () => "3D graphics stopped. Starting again in low quality...",
@@ -20471,6 +20525,7 @@ window.HAIFA3D_ORPHANS = {"213":[36,37,38,43,49,62],"1158":[935,936,937,938,939,
 		"tile queue": "detail",
 		"child lists first": "detail",
 		"second try": "detail",
+		pictures: "detail",
 		"leftover vertices": "detail",
 		"vertex copies": "detail",
 		rays: "walls",
